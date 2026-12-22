@@ -1,0 +1,24 @@
+{
+  "originHash" : "e4e83b2bdc9e3dbfb37c618361c4944088d5a3b2d356ed3b1095b369c8dbfdb8",
+  "pins" : [
+    {
+      "identity" : "displaylink",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Lakr233/DisplayLink.git",
+      "state" : {
+        "revision" : "dbe72cc026bed8996c3a0c01f1ad12720770afbd",
+        "version" : "3.0.2"
+      }
+    },
+    {
+      "identity" : "listviewkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Lakr233/ListViewKit",
+      "state" : {
+        "revision" : "0389ff9fedf2aad31ce2ea5291d2100b20332252",
+        "version" : "4.12.2"
+      }
+    }
+  ],
+  "version" : 3
+}
