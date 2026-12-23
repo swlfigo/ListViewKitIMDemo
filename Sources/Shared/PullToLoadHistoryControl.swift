@@ -1,12 +1,16 @@
 import UIKit
 
-/// 专为 IM / 历史消息列表设计的下拉加载控件：
-/// 1. 滑到最顶部继续下拉时随进度展开，超过阈值后触觉反馈提示「松开加载」；
-/// 2. 松手后顶部悬停展示转圈 loading；
-/// 3. 数据到达时通过 `endRefreshingBeforePrepend()` 在同一帧无动画复位 `contentInset.top`
-///    并同步补偿 `contentOffset.y`，避免收起动画与头部插数据打架造成闪跳。
+/// 通用历史消息加载控件，支持两种模式一键切换：
+/// - `.seamlessAuto`（默认，Telegram/微信无感同款）：滑近顶部自动静默触发，不用松手再下拉，不改 contentInset，零回弹；
+///   若滑得太快撞顶，顶部自然露出轻量转圈圆环，数据一到原地无感接上。
+/// - `.manualPull`（手动下拉对比模式）：滑到顶后继续下拉松手触发，同一帧无动画收起 inset 避免闪跳。
 @MainActor
 final class PullToLoadHistoryControl: UIView {
+    enum TriggerMode {
+        case seamlessAuto
+        case manualPull
+    }
+
     enum State {
         case idle
         case pulling(progress: CGFloat)
@@ -15,8 +19,17 @@ final class PullToLoadHistoryControl: UIView {
         case noMoreData
     }
 
-    static let headerHeight: CGFloat = 54
-    private let triggerDistance: CGFloat = 58
+    static let headerHeight: CGFloat = 52
+    private let triggerDistance: CGFloat = 56
+
+    var mode: TriggerMode = .seamlessAuto {
+        didSet {
+            if mode != oldValue {
+                endLoadingWithoutJump()
+                updateVisuals(progress: 0)
+            }
+        }
+    }
 
     var onTrigger: (() -> Void)?
     var batchCountText: String = "300" {
@@ -42,8 +55,8 @@ final class PullToLoadHistoryControl: UIView {
         ringLayer.strokeColor = UIColor.systemBlue.cgColor
         ringLayer.lineWidth = 2.2
         ringLayer.lineCap = .round
-        ringLayer.strokeStart = 0
-        ringLayer.strokeEnd = 0
+        ringLayer.strokeStart = 0.08
+        ringLayer.strokeEnd = 0.80
 
         label.font = .systemFont(ofSize: 12.5, weight: .medium)
         label.textColor = .secondaryLabel
@@ -67,15 +80,15 @@ final class PullToLoadHistoryControl: UIView {
         if !hasMore {
             stopSpinning()
             state = .noMoreData
-            updateTextForCurrentState()
+            updateVisuals(progress: 0)
         } else if case .noMoreData = state {
             state = .idle
-            updateTextForCurrentState()
+            updateVisuals(progress: 0)
         }
     }
 
-    /// 每次 ListView / ScrollView 布局或滚动时调用
-    func handleScrollUpdate() {
+    /// 每次 ListView 滚动/布局时调用
+    func handleScrollUpdate(allowAutoTrigger: Bool) {
         guard let sv = scrollView else { return }
         updateLayout()
 
@@ -85,40 +98,63 @@ final class PullToLoadHistoryControl: UIView {
             return
         }
 
-        let baseTopInset = sv.adjustedContentInset.top - addedTopInset
-        let pullDistance = -(sv.contentOffset.y + baseTopInset)
-
-        if sv.isDragging {
-            if pullDistance >= triggerDistance {
-                if case .readyToTrigger = state {
-                    // already ready
-                } else {
-                    impactFeedback.impactOccurred()
-                    state = .readyToTrigger
-                    updateVisuals(progress: 1.0)
+        switch mode {
+        case .seamlessAuto:
+            // 无感模式：向上翻到距顶部 1 屏内自动触发，不锁 contentInset，不打断手指惯性滚动
+            let preloadThreshold = max(360, sv.bounds.height * 0.9)
+            if allowAutoTrigger,
+               sv.contentSize.height > sv.bounds.height * 0.5,
+               (sv.isDragging || sv.isDecelerating),
+               sv.contentOffset.y < preloadThreshold {
+                beginLoading(pinInset: false)
+            } else {
+                // 如果用户还没松手且用力拉到顶上方，展示轻巧提示
+                let pullDistance = -(sv.contentOffset.y + sv.adjustedContentInset.top)
+                if pullDistance > 8 {
+                    let progress = min(1.0, pullDistance / triggerDistance)
+                    state = .pulling(progress: progress)
+                    updateVisuals(progress: progress)
+                } else if case .pulling = state {
+                    state = .idle
+                    updateVisuals(progress: 0)
                 }
-            } else if pullDistance > 2 {
-                let progress = min(1.0, max(0, pullDistance / triggerDistance))
-                state = .pulling(progress: progress)
-                updateVisuals(progress: progress)
-            } else {
-                state = .idle
-                updateVisuals(progress: 0)
             }
-        } else if wasDragging {
-            // 刚松手：如果松手前处于 readyToTrigger，则进入 loading 并触发回调
-            if case .readyToTrigger = state {
-                beginLoading()
-            } else {
-                state = .idle
-                updateVisuals(progress: 0)
+
+        case .manualPull:
+            let baseTopInset = sv.adjustedContentInset.top - addedTopInset
+            let pullDistance = -(sv.contentOffset.y + baseTopInset)
+
+            if sv.isDragging {
+                if pullDistance >= triggerDistance {
+                    if case .readyToTrigger = state {
+                        // already ready
+                    } else {
+                        impactFeedback.impactOccurred()
+                        state = .readyToTrigger
+                        updateVisuals(progress: 1.0)
+                    }
+                } else if pullDistance > 2 {
+                    let progress = min(1.0, max(0, pullDistance / triggerDistance))
+                    state = .pulling(progress: progress)
+                    updateVisuals(progress: progress)
+                } else {
+                    state = .idle
+                    updateVisuals(progress: 0)
+                }
+            } else if wasDragging {
+                if case .readyToTrigger = state {
+                    beginLoading(pinInset: true)
+                } else {
+                    state = .idle
+                    updateVisuals(progress: 0)
+                }
             }
         }
 
         wasDragging = sv.isDragging
     }
 
-    /// 结束 loading 并在**同一帧无动画**收回顶部悬停 inset，为紧接着的头部插入数据做好零闪跳准备
+    /// 结束 loading 并在同一帧无动画复位 inset，为紧接着的头部插入数据做好零闪跳准备
     func endLoadingWithoutJump() {
         guard let sv = scrollView else { return }
         stopSpinning()
@@ -130,7 +166,6 @@ final class PullToLoadHistoryControl: UIView {
                 var inset = sv.contentInset
                 inset.top = max(0, inset.top - delta)
                 sv.contentInset = inset
-                // 仅当停留在顶部 loading 负偏移区时收回到 0；若用户已向下滚动则保持原偏移一像素不动
                 if sv.contentOffset.y < minAllowedOffsetY {
                     sv.contentOffset.y = minAllowedOffsetY
                 }
@@ -142,14 +177,14 @@ final class PullToLoadHistoryControl: UIView {
 
     // MARK: - Private
 
-    private func beginLoading() {
+    private func beginLoading(pinInset: Bool) {
         guard let sv = scrollView else { return }
         state = .loading
         updateVisuals(progress: 1.0)
         startSpinning()
 
-        let h = Self.headerHeight
-        if addedTopInset == 0 {
+        if pinInset, addedTopInset == 0 {
+            let h = Self.headerHeight
             addedTopInset = h
             UIView.animate(withDuration: 0.22, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
                 var inset = sv.contentInset
@@ -194,13 +229,15 @@ final class PullToLoadHistoryControl: UIView {
     private func updateTextForCurrentState() {
         switch state {
         case .idle:
-            label.text = "下拉加载 \(batchCountText) 条历史数据"
+            label.text = mode == .seamlessAuto ? "" : "下拉加载 \(batchCountText) 条历史数据"
         case .pulling:
-            label.text = "下拉加载 \(batchCountText) 条历史数据"
+            label.text = mode == .seamlessAuto
+                ? "正在准备加载 \(batchCountText) 条历史…"
+                : "下拉加载 \(batchCountText) 条历史数据"
         case .readyToTrigger:
             label.text = "松开立即插入 \(batchCountText) 条历史数据"
         case .loading:
-            label.text = "正在加载 \(batchCountText) 条历史数据…"
+            label.text = "正在加载 \(batchCountText) 条历史…"
         case .noMoreData:
             label.text = "已加载全部历史数据"
         }
@@ -228,9 +265,10 @@ final class PullToLoadHistoryControl: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let ringSize: CGFloat = 18
-        let textSize = label.sizeThatFits(CGSize(width: bounds.width - 64, height: 22))
+        let text = label.text ?? ""
+        let textSize = text.isEmpty ? .zero : label.sizeThatFits(CGSize(width: bounds.width - 64, height: 22))
         let showRing = !ringLayer.isHidden
-        let gap: CGFloat = showRing ? 8 : 0
+        let gap: CGFloat = (showRing && !text.isEmpty) ? 8 : 0
         let totalW = (showRing ? ringSize : 0) + gap + textSize.width
         let startX = max(16, (bounds.width - totalW) / 2)
 

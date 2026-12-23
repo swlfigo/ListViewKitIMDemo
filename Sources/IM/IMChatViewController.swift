@@ -24,7 +24,7 @@ final class IMChatViewController: UIViewController {
     private var hasInitialScrolledToBottom = false
     /// 每次下拉一次性往头部插入的历史条数（默认 300 条，可切 100 / 300 / 1000）
     private var pullBatchSize = 300
-    private var lastBatchTip: String = "滑到顶下拉一次性插 300 条"
+    private var lastBatchTip: String = "无感模式 · 滑近顶自动头插300条"
 
     private let pullControl = PullToLoadHistoryControl()
 
@@ -73,15 +73,27 @@ final class IMChatViewController: UIViewController {
     // MARK: - Setup
 
     private func setupNavigationBar() {
-        let menu = UIMenu(title: "下拉批量大小 & 压测", children: [
+        let menu = UIMenu(title: "历史加载模式 & 压测", children: [
             UIAction(
-                title: "每次下拉插 300 条历史（默认）",
+                title: "无感模式（默认：滑近顶自动头插，不松手）",
+                image: UIImage(systemName: "sparkles")
+            ) { [weak self] _ in
+                self?.setTriggerMode(.seamlessAuto)
+            },
+            UIAction(
+                title: "手动下拉模式（对比：拉到顶松手触发）",
+                image: UIImage(systemName: "hand.draw")
+            ) { [weak self] _ in
+                self?.setTriggerMode(.manualPull)
+            },
+            UIAction(
+                title: "每次头插 300 条历史（默认）",
                 image: UIImage(systemName: "arrow.down.circle")
             ) { [weak self] _ in
                 self?.setPullBatchSize(300)
             },
             UIAction(
-                title: "每次下拉插 1,000 条历史（大批量）",
+                title: "每次头插 1,000 条历史（大批量）",
                 image: UIImage(systemName: "arrow.down.circle.fill")
             ) { [weak self] _ in
                 self?.setPullBatchSize(1_000)
@@ -89,26 +101,30 @@ final class IMChatViewController: UIViewController {
             UIAction(title: "一次性灌入 5,000 条压测", image: UIImage(systemName: "bolt.fill")) { [weak self] _ in
                 self?.loadInitialPage(count: 5_000)
             },
-            UIAction(title: "一次性灌入 10,000 条压测", image: UIImage(systemName: "flame.fill")) { [weak self] _ in
-                self?.loadInitialPage(count: 10_000)
-            },
-            UIAction(title: "重置为 80 条（方便一滑到顶测下拉）", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
+            UIAction(title: "重置为 80 条（方便快速测顶）", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
                 self?.loadInitialPage(count: 80)
             }
         ])
         navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: "压测",
+            title: "模式",
             image: UIImage(systemName: "slider.horizontal.3"),
             primaryAction: nil,
             menu: menu
         )
     }
 
+    private func setTriggerMode(_ mode: PullToLoadHistoryControl.TriggerMode) {
+        pullControl.mode = mode
+        lastBatchTip = mode == .seamlessAuto
+            ? "无感模式 · 滑近顶自动插\(pullBatchSize)条"
+            : "手动下拉模式 · 拉顶松手插\(pullBatchSize)条"
+        updateHUD()
+    }
+
     private func setPullBatchSize(_ size: Int) {
         pullBatchSize = size
         pullControl.batchCountText = "\(size)"
-        lastBatchTip = "滑到顶下拉一次性插 \(size) 条"
-        updateHUD()
+        setTriggerMode(pullControl.mode)
     }
 
     private func setupListView() {
@@ -347,7 +363,7 @@ final class IMChatViewController: UIViewController {
     // MARK: - Scroll State, Pull-to-Load & Floating Date Pill
 
     private func handleListLayoutDidUpdate() {
-        pullControl.handleScrollUpdate()
+        pullControl.handleScrollUpdate(allowAutoTrigger: hasInitialScrolledToBottom)
 
         let maxOffsetY = max(0, listView.contentSize.height - listView.bounds.height + listView.adjustedContentInset.bottom)
         let distanceToBottom = maxOffsetY - listView.contentOffset.y

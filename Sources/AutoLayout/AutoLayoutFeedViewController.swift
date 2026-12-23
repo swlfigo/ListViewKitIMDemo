@@ -18,7 +18,8 @@ final class AutoLayoutFeedViewController: UIViewController {
     private var pullBatchSize = 300
     private var isLoadingHistory = false
     private var prototypeMeasureCount = 0
-    private var lastBatchTip = "下拉一次性插 300 条"
+    private var lastBatchTip = "无感自动头插300条"
+    private var hasInitialScrolled = false
 
     private let listView = AutoLayoutObservableListView()
     private let pullControl = PullToLoadHistoryControl()
@@ -37,34 +38,56 @@ final class AutoLayoutFeedViewController: UIViewController {
         updateHUD()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !hasInitialScrolled, !items.isEmpty {
+            hasInitialScrolled = true
+            // 默认停在底部最新卡片，方便向上翻触发无感头插（和 IM 方向一致）
+            listView.scrollToBottom(animated: false)
+        }
+    }
+
     private func setupNav() {
-        let menu = UIMenu(title: "AutoLayout 下拉 & 自适配测试", children: [
-            UIAction(title: "每次下拉插 300 条历史（默认）", image: UIImage(systemName: "arrow.down.circle")) { [weak self] _ in
+        let menu = UIMenu(title: "AutoLayout 加载模式 & 测试", children: [
+            UIAction(title: "无感模式（默认：滑近顶自动头插）", image: UIImage(systemName: "sparkles")) { [weak self] _ in
+                self?.setTriggerMode(.seamlessAuto)
+            },
+            UIAction(title: "手动下拉模式（对比：拉到顶松手触发）", image: UIImage(systemName: "hand.draw")) { [weak self] _ in
+                self?.setTriggerMode(.manualPull)
+            },
+            UIAction(title: "每次头插 300 条历史（默认）", image: UIImage(systemName: "arrow.down.circle")) { [weak self] _ in
                 self?.setPullBatchSize(300)
             },
-            UIAction(title: "每次下拉插 1,000 条历史（大批量）", image: UIImage(systemName: "arrow.down.circle.fill")) { [weak self] _ in
+            UIAction(title: "每次头插 1,000 条历史（大批量）", image: UIImage(systemName: "arrow.down.circle.fill")) { [weak self] _ in
                 self?.setPullBatchSize(1_000)
             },
             UIAction(title: "展开当前屏幕前 3 条卡片（带动画）", image: UIImage(systemName: "arrow.up.and.down.text.horizontal")) { [weak self] _ in
                 self?.toggleExpandVisibleFirst()
             },
-            UIAction(title: "重置为 80 条并清零计数", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
+            UIAction(title: "重置为 80 条并回到底部", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
                 self?.resetData()
             }
         ])
         navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: "测试",
+            title: "模式",
             image: UIImage(systemName: "wand.and.stars"),
             primaryAction: nil,
             menu: menu
         )
     }
 
+    private func setTriggerMode(_ mode: PullToLoadHistoryControl.TriggerMode) {
+        pullControl.mode = mode
+        lastBatchTip = mode == .seamlessAuto
+            ? "无感自动插\(pullBatchSize)条"
+            : "手动下拉插\(pullBatchSize)条"
+        updateHUD()
+    }
+
     private func setPullBatchSize(_ size: Int) {
         pullBatchSize = size
         pullControl.batchCountText = "\(size)"
-        lastBatchTip = "下拉一次性插 \(size) 条"
-        updateHUD()
+        setTriggerMode(pullControl.mode)
     }
 
     private func resetData() {
@@ -74,9 +97,10 @@ final class AutoLayoutFeedViewController: UIViewController {
         oldestLoadedIndex = 9_921
         items = AutoLayoutDemoFactory.makeItems(range: 9_921 ... totalInDB)
         pullControl.setHasMoreData(true)
-        lastBatchTip = "下拉一次性插 \(pullBatchSize) 条"
+        setTriggerMode(pullControl.mode)
         listView.apply(items, animated: false)
-        listView.scrollToRow(at: 0, at: .top, animated: false)
+        listView.layoutIfNeeded()
+        listView.scrollToBottom(animated: false)
         updateHUD()
     }
 
@@ -126,8 +150,9 @@ final class AutoLayoutFeedViewController: UIViewController {
         }
 
         listView.onLayoutTick = { [weak self] in
-            self?.pullControl.handleScrollUpdate()
-            self?.updateHUD()
+            guard let self else { return }
+            self.pullControl.handleScrollUpdate(allowAutoTrigger: self.hasInitialScrolled)
+            self.updateHUD()
         }
 
         view.addSubview(statsHUD)
