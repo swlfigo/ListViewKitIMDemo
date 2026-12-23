@@ -21,6 +21,7 @@ final class IMChatViewController: UIViewController {
     private var oldestLoadedSeq: Int = 20_001
     private var nextNewSeq: Int = 20_001
     private var isLoadingHistory = false
+    private var isScrollingToTopByStatusBar = false
     private var hasInitialScrolledToBottom = false
     /// 滑到顶部露出菊花后，一次性往头部插入的历史条数（默认 300 条，可切 1,000 条）
     private var pullBatchSize = 300
@@ -111,6 +112,7 @@ final class IMChatViewController: UIViewController {
     private func setupListView() {
         listView.backgroundColor = .systemBackground
         listView.keyboardDismissMode = .interactive
+        listView.delegate = self
         // 核心特性：第 0 行菊花加载完并一次性在头部插入大量历史消息时，原消息稳锁原地零闪跳
         listView.maintainsVisibleContentPosition = true
         listView.preparationRange = .viewports(ahead: 1.5, behind: 0.75)
@@ -305,6 +307,9 @@ final class IMChatViewController: UIViewController {
             let page = repo.fetchPage(endingBeforeSeq: anchorSeqBefore, pageSize: batchSize)
             DispatchQueue.main.async {
                 guard let self else { return }
+                if !self.listView.isDragging, !self.listView.isDecelerating {
+                    self.listView.cancelCurrentScrolling()
+                }
                 self.loadedMessages.insert(contentsOf: page.messages, at: 0)
                 self.oldestLoadedSeq = page.oldestSeq
                 self.isLoadingHistory = false
@@ -341,12 +346,8 @@ final class IMChatViewController: UIViewController {
         lastScrollOffsetY = currentOffsetY
 
         // 微信 / Telegram 真实交互：只要正常滑到顶部让第 0 行菊花露进屏幕，无需额外往下拖，自动开始加载
-        if hasInitialScrolledToBottom,
-           !isLoadingHistory,
-           oldestLoadedSeq > 1,
-           listView.indicesForVisibleRows.first == 0 {
-            triggerLoadOlderHistory()
-        }
+        // 关键：点击状态栏 scrollsToTop 动画飞行途中不提前触发，等动画彻底停稳在顶部再触发一次，防止被系统动画继续拽向 y=0
+        checkTopSpinnerTriggerIfNeeded()
 
         // 滚动时浮现日期胶囊，停止 1.2s 后淡出
         if hasInitialScrolledToBottom, moved, (listView.isDragging || listView.isDecelerating) {
@@ -354,6 +355,17 @@ final class IMChatViewController: UIViewController {
         }
 
         updateHUD()
+    }
+
+    private func checkTopSpinnerTriggerIfNeeded() {
+        guard hasInitialScrolledToBottom,
+              !isLoadingHistory,
+              !isScrollingToTopByStatusBar,
+              oldestLoadedSeq > 1,
+              listView.indicesForVisibleRows.first == 0 else {
+            return
+        }
+        triggerLoadOlderHistory()
     }
 
     private func updateFloatingDatePill() {
@@ -558,5 +570,21 @@ final class IMChatViewController: UIViewController {
     private static func currentTimeText() -> String {
         let comps = Calendar.current.dateComponents([.hour, .minute], from: Date())
         return String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
+    }
+}
+
+extension IMChatViewController: UIScrollViewDelegate {
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        isScrollingToTopByStatusBar = true
+        return true
+    }
+
+    func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
+        isScrollingToTopByStatusBar = false
+        checkTopSpinnerTriggerIfNeeded()
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        isScrollingToTopByStatusBar = false
     }
 }

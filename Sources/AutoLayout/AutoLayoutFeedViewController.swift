@@ -17,6 +17,7 @@ final class AutoLayoutFeedViewController: UIViewController {
     private var cards: [AutoLayoutFeedItem] = AutoLayoutDemoFactory.makeItems(range: 9_921 ... 10_000)
     private var pullBatchSize = 300
     private var isLoadingHistory = false
+    private var isScrollingToTopByStatusBar = false
     private var prototypeMeasureCount = 0
     private var lastBatchTip = "滑到顶见菊花即插300条"
     private var hasInitialScrolled = false
@@ -106,6 +107,7 @@ final class AutoLayoutFeedViewController: UIViewController {
         statsHUD.clipsToBounds = true
 
         listView.backgroundColor = .systemGroupedBackground
+        listView.delegate = self
         // 关键：Auto Layout 自适配模式下同样开启 maintainsVisibleContentPosition，滑到顶菊花插几百条后原地不动
         listView.maintainsVisibleContentPosition = true
         listView.preparationRange = .viewports(ahead: 1.0, behind: 0.5)
@@ -163,14 +165,21 @@ final class AutoLayoutFeedViewController: UIViewController {
     // MARK: - Top Spinner Auto-Trigger (WeChat / Telegram Style)
 
     private func handleListLayoutTick() {
-        // 只要正常滑到顶部让第 0 行菊花露进屏幕，无需往下硬拖，立刻自动加载并锁原位头插
-        if hasInitialScrolled,
-           !isLoadingHistory,
-           oldestLoadedIndex > 1,
-           listView.indicesForVisibleRows.first == 0 {
-            triggerLoadOlderHistory()
-        }
+        checkTopSpinnerTriggerIfNeeded()
         updateHUD()
+    }
+
+    private func checkTopSpinnerTriggerIfNeeded() {
+        // 只要正常滑到顶部让第 0 行菊花露进屏幕，无需往下硬拖，立刻自动加载并锁原位头插
+        // 关键：点击状态栏 scrollsToTop 动画飞行途中禁止提前触发，等停稳在顶部再触发一次，防止被系统滚顶动画二次拽回 y=0
+        guard hasInitialScrolled,
+              !isLoadingHistory,
+              !isScrollingToTopByStatusBar,
+              oldestLoadedIndex > 1,
+              listView.indicesForVisibleRows.first == 0 else {
+            return
+        }
+        triggerLoadOlderHistory()
     }
 
     private func triggerLoadOlderHistory() {
@@ -185,6 +194,9 @@ final class AutoLayoutFeedViewController: UIViewController {
             let batch = AutoLayoutDemoFactory.makeItems(range: startIndex ... (anchorIndex - 1))
             DispatchQueue.main.async {
                 guard let self else { return }
+                if !self.listView.isDragging, !self.listView.isDecelerating {
+                    self.listView.cancelCurrentScrolling()
+                }
                 self.cards.insert(contentsOf: batch, at: 0)
                 self.oldestLoadedIndex = startIndex
                 self.isLoadingHistory = false
@@ -248,5 +260,21 @@ final class AutoLayoutFeedViewController: UIViewController {
     private func updateHUD() {
         let mounted = listView.visibleRowViews.count
         statsHUD.text = "共\(cards.count) · 挂载\(mounted) · AL测高\(prototypeMeasureCount) · \(lastBatchTip)"
+    }
+}
+
+extension AutoLayoutFeedViewController: UIScrollViewDelegate {
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        isScrollingToTopByStatusBar = true
+        return true
+    }
+
+    func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
+        isScrollingToTopByStatusBar = false
+        checkTopSpinnerTriggerIfNeeded()
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        isScrollingToTopByStatusBar = false
     }
 }
