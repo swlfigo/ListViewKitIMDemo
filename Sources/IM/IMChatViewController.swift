@@ -22,11 +22,9 @@ final class IMChatViewController: UIViewController {
     private var nextNewSeq: Int = 20_001
     private var isLoadingHistory = false
     private var hasInitialScrolledToBottom = false
-    /// 每次下拉一次性往头部插入的历史条数（默认 300 条，可切 100 / 300 / 1000）
+    /// 滑到顶部露出菊花后，一次性往头部插入的历史条数（默认 300 条，可切 1,000 条）
     private var pullBatchSize = 300
-    private var lastBatchTip: String = "无感模式 · 滑近顶自动头插300条"
-
-    private let pullControl = PullToLoadHistoryControl()
+    private var lastBatchTip: String = "滑到顶见菊花即插300条"
 
     // Telegram-style floating date pill (shows on scroll, fades out after 1.2s idle)
     private let floatingDatePill = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
@@ -73,27 +71,15 @@ final class IMChatViewController: UIViewController {
     // MARK: - Setup
 
     private func setupNavigationBar() {
-        let menu = UIMenu(title: "历史加载模式 & 压测", children: [
+        let menu = UIMenu(title: "历史批量大小 & 压测", children: [
             UIAction(
-                title: "无感模式（默认：滑近顶自动头插，不松手）",
-                image: UIImage(systemName: "sparkles")
-            ) { [weak self] _ in
-                self?.setTriggerMode(.seamlessAuto)
-            },
-            UIAction(
-                title: "手动下拉模式（对比：拉到顶松手触发）",
-                image: UIImage(systemName: "hand.draw")
-            ) { [weak self] _ in
-                self?.setTriggerMode(.manualPull)
-            },
-            UIAction(
-                title: "每次头插 300 条历史（默认）",
+                title: "每次到顶插 300 条历史（默认）",
                 image: UIImage(systemName: "arrow.down.circle")
             ) { [weak self] _ in
                 self?.setPullBatchSize(300)
             },
             UIAction(
-                title: "每次头插 1,000 条历史（大批量）",
+                title: "每次到顶插 1,000 条历史（大批量）",
                 image: UIImage(systemName: "arrow.down.circle.fill")
             ) { [weak self] _ in
                 self?.setPullBatchSize(1_000)
@@ -101,47 +87,36 @@ final class IMChatViewController: UIViewController {
             UIAction(title: "一次性灌入 5,000 条压测", image: UIImage(systemName: "bolt.fill")) { [weak self] _ in
                 self?.loadInitialPage(count: 5_000)
             },
-            UIAction(title: "重置为 80 条（方便快速测顶）", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
+            UIAction(title: "一次性灌入 10,000 条压测", image: UIImage(systemName: "flame.fill")) { [weak self] _ in
+                self?.loadInitialPage(count: 10_000)
+            },
+            UIAction(title: "重置为 80 条（方便快速滑顶）", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
                 self?.loadInitialPage(count: 80)
             }
         ])
         navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: "模式",
+            title: "压测",
             image: UIImage(systemName: "slider.horizontal.3"),
             primaryAction: nil,
             menu: menu
         )
     }
 
-    private func setTriggerMode(_ mode: PullToLoadHistoryControl.TriggerMode) {
-        pullControl.mode = mode
-        lastBatchTip = mode == .seamlessAuto
-            ? "无感模式 · 滑近顶自动插\(pullBatchSize)条"
-            : "手动下拉模式 · 拉顶松手插\(pullBatchSize)条"
-        updateHUD()
-    }
-
     private func setPullBatchSize(_ size: Int) {
         pullBatchSize = size
-        pullControl.batchCountText = "\(size)"
-        setTriggerMode(pullControl.mode)
+        lastBatchTip = "滑到顶见菊花即插\(size)条"
+        updateHUD()
     }
 
     private func setupListView() {
         listView.backgroundColor = .systemBackground
         listView.keyboardDismissMode = .interactive
-        // 核心特性：头部一次性插入大量历史消息时，自动锚定当前可视行并零闪跳补偿 contentOffset
+        // 核心特性：第 0 行菊花加载完并一次性在头部插入大量历史消息时，原消息稳锁原地零闪跳
         listView.maintainsVisibleContentPosition = true
         listView.preparationRange = .viewports(ahead: 1.5, behind: 0.75)
         listView.estimatedRowHeight = 84
         listView.topInset = 8
         listView.bottomInset = 12
-
-        pullControl.batchCountText = "\(pullBatchSize)"
-        pullControl.attach(to: listView)
-        pullControl.onTrigger = { [weak self] in
-            self?.triggerLoadOlderHistory()
-        }
 
         listView.rows { [weak self] in
             ListRow(IMLoadingBannerRowView.self)
@@ -302,14 +277,12 @@ final class IMChatViewController: UIViewController {
         heightCache.removeAll()
         isLoadingHistory = false
         hasInitialScrolledToBottom = false
-        pullControl.endLoadingWithoutJump()
 
         let page = repository.fetchPage(endingBeforeSeq: repository.totalMessages + 1, pageSize: count)
         loadedMessages = page.messages
         oldestLoadedSeq = page.oldestSeq
         nextNewSeq = repository.totalMessages + 1
-        pullControl.setHasMoreData(oldestLoadedSeq > 1)
-        lastBatchTip = "最顶 #\(oldestLoadedSeq) · 下拉插 \(pullBatchSize) 条"
+        lastBatchTip = "最顶#\(oldestLoadedSeq) · 滑到顶见菊花即插\(pullBatchSize)条"
 
         applyCurrentRows(animated: false)
         listView.layoutIfNeeded()
@@ -319,32 +292,25 @@ final class IMChatViewController: UIViewController {
     }
 
     private func triggerLoadOlderHistory() {
-        guard !isLoadingHistory, oldestLoadedSeq > 1 else {
-            pullControl.endLoadingWithoutJump()
-            return
-        }
+        guard !isLoadingHistory, oldestLoadedSeq > 1 else { return }
         isLoadingHistory = true
         let anchorSeqBefore = oldestLoadedSeq
         let batchSize = pullBatchSize
         let repo = repository
+        lastBatchTip = "顶部菊花加载中(+\(batchSize))…"
         updateHUD()
 
-        // 模拟网络拉取一大批历史数据（0.45s），然后一次性插入数组头部并保持原位置零闪跳
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.45) { [weak self] in
+        // 模拟微信/Telegram 滑到顶看到菊花转圈（0.5s），然后一次性把一大批历史插到前面，原消息原地锁死
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) { [weak self] in
             let page = repo.fetchPage(endingBeforeSeq: anchorSeqBefore, pageSize: batchSize)
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.isLoadingHistory = false
-
-                // 关键两步在同一帧完成：
-                // 1. 先无动画收起顶部 loading 悬停 inset 并回补 offset（当前画面纹丝不动）
-                self.pullControl.endLoadingWithoutJump()
-                // 2. 紧接着把一大批历史数据一次性插入头部，maintainsVisibleContentPosition 自动锁死原位置
                 self.loadedMessages.insert(contentsOf: page.messages, at: 0)
                 self.oldestLoadedSeq = page.oldestSeq
-                self.pullControl.setHasMoreData(self.oldestLoadedSeq > 1)
-                self.lastBatchTip = "已头插 +\(page.messages.count) 条 · 仍停在 #\(anchorSeqBefore)"
+                self.isLoadingHistory = false
+                self.lastBatchTip = "已插+\(page.messages.count) · 仍停#\(anchorSeqBefore)"
 
+                // 关键：top loading row 的 ID 随 oldestLoadedSeq 更新，ListViewKit 精准锁死 #anchorSeqBefore 原位不动
                 self.applyCurrentRows(animated: false)
                 self.updateHUD()
             }
@@ -354,17 +320,17 @@ final class IMChatViewController: UIViewController {
     private func applyCurrentRows(animated: Bool) {
         let rows = MockIMRepository.buildRows(
             from: loadedMessages,
+            oldestLoadedSeq: oldestLoadedSeq,
             hasMoreHistory: oldestLoadedSeq > 1,
+            isLoadingHistory: isLoadingHistory,
             totalInDB: repository.totalMessages
         )
         listView.apply(rows, animated: animated)
     }
 
-    // MARK: - Scroll State, Pull-to-Load & Floating Date Pill
+    // MARK: - Scroll State, Top Spinner Detection & Floating Date Pill
 
     private func handleListLayoutDidUpdate() {
-        pullControl.handleScrollUpdate(allowAutoTrigger: hasInitialScrolledToBottom)
-
         let maxOffsetY = max(0, listView.contentSize.height - listView.bounds.height + listView.adjustedContentInset.bottom)
         let distanceToBottom = maxOffsetY - listView.contentOffset.y
         isPinnedToBottom = distanceToBottom < 48
@@ -373,6 +339,14 @@ final class IMChatViewController: UIViewController {
         let currentOffsetY = listView.contentOffset.y
         let moved = abs(currentOffsetY - lastScrollOffsetY) > 1.0
         lastScrollOffsetY = currentOffsetY
+
+        // 微信 / Telegram 真实交互：只要正常滑到顶部让第 0 行菊花露进屏幕，无需额外往下拖，自动开始加载
+        if hasInitialScrolledToBottom,
+           !isLoadingHistory,
+           oldestLoadedSeq > 1,
+           listView.indicesForVisibleRows.first == 0 {
+            triggerLoadOlderHistory()
+        }
 
         // 滚动时浮现日期胶囊，停止 1.2s 后淡出
         if hasInitialScrolledToBottom, moved, (listView.isDragging || listView.isDecelerating) {

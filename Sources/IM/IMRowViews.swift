@@ -1,18 +1,20 @@
 import ListViewKit
 import UIKit
 
-// MARK: - Telegram-Style Top History Loading Row
+// MARK: - WeChat / Telegram Style Top Loading Row (Index 0 inside list)
 
 final class IMLoadingBannerRowView: ListRowView {
-    private let ringLayer = CAShapeLayer()
+    private let spinner = UIActivityIndicatorView(style: .medium)
     private let pillView = UIView()
     private let label = UILabel()
-    private var isSpinning = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
 
-        pillView.backgroundColor = UIColor.tertiarySystemFill
+        spinner.hidesWhenStopped = true
+        spinner.color = .secondaryLabel
+
+        pillView.backgroundColor = .tertiarySystemFill
         pillView.layer.cornerRadius = 11
         pillView.layer.cornerCurve = .continuous
 
@@ -20,16 +22,9 @@ final class IMLoadingBannerRowView: ListRowView {
         label.textColor = .secondaryLabel
         label.textAlignment = .center
 
-        ringLayer.fillColor = UIColor.clear.cgColor
-        ringLayer.strokeColor = UIColor.systemBlue.cgColor
-        ringLayer.lineWidth = 2.2
-        ringLayer.lineCap = .round
-        ringLayer.strokeStart = 0.08
-        ringLayer.strokeEnd = 0.80
-
         addSubview(pillView)
         pillView.addSubview(label)
-        layer.addSublayer(ringLayer)
+        addSubview(spinner)
     }
 
     @available(*, unavailable)
@@ -37,52 +32,24 @@ final class IMLoadingBannerRowView: ListRowView {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        stopSpinning()
+        spinner.stopAnimating()
     }
 
     func configure(text: String, isLoading: Bool) {
         if isLoading {
             pillView.isHidden = true
-            ringLayer.isHidden = false
-            startSpinning()
-        } else if !text.isEmpty {
-            stopSpinning()
-            ringLayer.isHidden = true
-            pillView.isHidden = false
-            label.text = text
+            spinner.startAnimating()
         } else {
-            // 有更多历史但尚未触发时：像 Telegram 一样保持轻巧的静默旋转圆环占位，避免突兀文字
-            pillView.isHidden = true
-            ringLayer.isHidden = false
-            startSpinning()
+            spinner.stopAnimating()
+            pillView.isHidden = text.isEmpty
+            label.text = text
         }
         setNeedsLayout()
     }
 
-    private func startSpinning() {
-        guard !isSpinning else { return }
-        isSpinning = true
-        let anim = CABasicAnimation(keyPath: "transform.rotation.z")
-        anim.fromValue = 0
-        anim.toValue = CGFloat.pi * 2
-        anim.duration = 0.85
-        anim.repeatCount = .infinity
-        anim.isRemovedOnCompletion = false
-        ringLayer.add(anim, forKey: "tg-spin")
-    }
-
-    private func stopSpinning() {
-        guard isSpinning else { return }
-        isSpinning = false
-        ringLayer.removeAnimation(forKey: "tg-spin")
-    }
-
     override func layoutSubviews() {
         super.layoutSubviews()
-        let ringSize: CGFloat = 20
-        ringLayer.bounds = CGRect(x: 0, y: 0, width: ringSize, height: ringSize)
-        ringLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
-        ringLayer.path = UIBezierPath(ovalIn: ringLayer.bounds.insetBy(dx: 1.5, dy: 1.5)).cgPath
+        spinner.center = CGPoint(x: bounds.midX, y: bounds.midY)
 
         if !pillView.isHidden {
             let textSize = label.sizeThatFits(CGSize(width: bounds.width - 48, height: 22))

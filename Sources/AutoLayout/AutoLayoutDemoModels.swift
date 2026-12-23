@@ -1,5 +1,17 @@
 import Foundation
 
+enum AutoLayoutRowItem: Identifiable, Hashable, Sendable {
+    case topLoading(id: String, text: String, isLoading: Bool)
+    case card(AutoLayoutFeedItem)
+
+    var id: String {
+        switch self {
+        case let .topLoading(id, _, _): id
+        case let .card(item): item.id
+        }
+    }
+}
+
 struct AutoLayoutFeedItem: Identifiable, Hashable, Sendable {
     enum MediaStyle: Hashable, Sendable {
         case none

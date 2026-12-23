@@ -176,17 +176,28 @@ final class MockIMRepository: Sendable {
         )
     }
 
-    /// Build rows with date dividers inserted every 40 messages.
+    /// Build rows with a native top loading row (index 0) and date dividers every 40 messages.
+    /// 关键：每次 oldestSeq 变化时更新 top loading row 的 id，避免 ListViewKit 在头部插入后误锚定到第 0 行。
     static func buildRows(
         from messages: [IMMessage],
+        oldestLoadedSeq: Int,
         hasMoreHistory: Bool,
+        isLoadingHistory: Bool,
         totalInDB: Int
     ) -> [IMRowItem] {
         var rows: [IMRowItem] = []
         rows.reserveCapacity(messages.count + messages.count / 40 + 2)
 
-        if !hasMoreHistory {
-            rows.append(.loadingBanner(id: "top-history-banner", text: "已到达聊天最顶部 · 共 \(totalInDB) 条", isLoading: false))
+        if hasMoreHistory {
+            rows.append(
+                .loadingBanner(
+                    id: "top-loading-\(oldestLoadedSeq)",
+                    text: isLoadingHistory ? "正在加载历史消息…" : "",
+                    isLoading: true
+                )
+            )
+        } else {
+            rows.append(.loadingBanner(id: "top-loading-done", text: "已加载全部 \(totalInDB) 条历史消息", isLoading: false))
         }
 
         var lastBucket: Int?
