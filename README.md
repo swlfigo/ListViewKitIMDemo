@@ -4,13 +4,14 @@
 
 ## 包含 3 个演示页面
 
-### 1. IM 分页聊天 (`IMChatViewController`)
-- **20,000 条模拟消息库**：支持初始加载 500 条，右上角菜单可一键压测 5,000 / 10,000 条秒开。
-- **双模式下拉加载历史（零闪跳）**：
-  - 原生 `UIRefreshControl` 手动下拉 + 滑近顶部自动静默分页加载；
-  - 开启 `listView.maintainsVisibleContentPosition = true` + 多宽度精确高度缓存 `(id, width, revision)`，头部 `prepend` 历史消息后当前阅读位置纹丝不动。
+### 1. IM 分页聊天 (`IMChatViewController`) — 复刻 Telegram 无感历史加载
+- **20,000 条模拟消息库**：默认加载最新 120 条（方便快速滑顶体验），右上角菜单支持一键切换「慢网 1.2s / 快网 0.18s」及 5,000 / 10,000 条压测。
+- **Telegram 同款无感加载历史（零闪跳、不刹停惯性）**：
+  - 刻意移除 `UIRefreshControl`（不修改 `contentInset.top`，彻底避免收起回弹闪跳）；
+  - 第 0 行常驻极简圆形旋转指示器（`CAShapeLayer` 细圆环），距顶 1.5 屏即提前静默预加载；
+  - 配合 `listView.maintainsVisibleContentPosition = true` + 多宽度精确高度缓存，头部 `prepend` 历史消息后当前画面纹丝不动、惯性滚动不中断。
+- **Telegram 悬浮日期胶囊**：滚动时自动浮现当前顶部消息对应日期，停止滚动 1.2 秒后柔和淡出。
 - **AI 流式输出模拟**：点击底部 ✨ 按钮每 33ms 动态追加长文本并局部刷新高度，支持吸底跟随与翻看历史时锁锚点互不干扰。
-- **实时 HUD**：顶部实时显示已加载条数、可见行范围与实际挂载的 `ListRowView` 数量（验证复用池生效）。
 
 ### 2. 分区 Header 悬停 & Pin (`StickySectionViewController`)
 - **5,200+ 条联系人 × 26 字母分区 + 置顶区**。

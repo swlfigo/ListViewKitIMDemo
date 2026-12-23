@@ -1,56 +1,99 @@
 import ListViewKit
 import UIKit
 
-// MARK: - Top Loading Banner Row
+// MARK: - Telegram-Style Top History Loading Row
 
 final class IMLoadingBannerRowView: ListRowView {
-    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let ringLayer = CAShapeLayer()
+    private let pillView = UIView()
     private let label = UILabel()
+    private var isSpinning = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        label.font = .systemFont(ofSize: 12, weight: .medium)
+
+        pillView.backgroundColor = UIColor.tertiarySystemFill
+        pillView.layer.cornerRadius = 11
+        pillView.layer.cornerCurve = .continuous
+
+        label.font = .systemFont(ofSize: 11.5, weight: .medium)
         label.textColor = .secondaryLabel
         label.textAlignment = .center
-        spinner.hidesWhenStopped = true
-        addSubview(spinner)
-        addSubview(label)
+
+        ringLayer.fillColor = UIColor.clear.cgColor
+        ringLayer.strokeColor = UIColor.systemBlue.cgColor
+        ringLayer.lineWidth = 2.2
+        ringLayer.lineCap = .round
+        ringLayer.strokeStart = 0.08
+        ringLayer.strokeEnd = 0.80
+
+        addSubview(pillView)
+        pillView.addSubview(label)
+        layer.addSublayer(ringLayer)
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        stopSpinning()
+    }
+
     func configure(text: String, isLoading: Bool) {
-        label.text = text
         if isLoading {
-            spinner.startAnimating()
+            pillView.isHidden = true
+            ringLayer.isHidden = false
+            startSpinning()
+        } else if !text.isEmpty {
+            stopSpinning()
+            ringLayer.isHidden = true
+            pillView.isHidden = false
+            label.text = text
         } else {
-            spinner.stopAnimating()
+            // 有更多历史但尚未触发时：像 Telegram 一样保持轻巧的静默旋转圆环占位，避免突兀文字
+            pillView.isHidden = true
+            ringLayer.isHidden = false
+            startSpinning()
         }
         setNeedsLayout()
     }
 
+    private func startSpinning() {
+        guard !isSpinning else { return }
+        isSpinning = true
+        let anim = CABasicAnimation(keyPath: "transform.rotation.z")
+        anim.fromValue = 0
+        anim.toValue = CGFloat.pi * 2
+        anim.duration = 0.85
+        anim.repeatCount = .infinity
+        anim.isRemovedOnCompletion = false
+        ringLayer.add(anim, forKey: "tg-spin")
+    }
+
+    private func stopSpinning() {
+        guard isSpinning else { return }
+        isSpinning = false
+        ringLayer.removeAnimation(forKey: "tg-spin")
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        let textSize = label.sizeThatFits(CGSize(width: bounds.width - 48, height: bounds.height))
-        if spinner.isAnimating {
-            let gap: CGFloat = 8
-            let totalWidth = spinner.bounds.width + gap + textSize.width
-            let startX = max(16, (bounds.width - totalWidth) / 2)
-            spinner.center = CGPoint(x: startX + spinner.bounds.width / 2, y: bounds.midY)
-            label.frame = CGRect(
-                x: startX + spinner.bounds.width + gap,
-                y: (bounds.height - textSize.height) / 2,
-                width: min(textSize.width, bounds.width - startX - spinner.bounds.width - gap - 16),
-                height: textSize.height
+        let ringSize: CGFloat = 20
+        ringLayer.bounds = CGRect(x: 0, y: 0, width: ringSize, height: ringSize)
+        ringLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        ringLayer.path = UIBezierPath(ovalIn: ringLayer.bounds.insetBy(dx: 1.5, dy: 1.5)).cgPath
+
+        if !pillView.isHidden {
+            let textSize = label.sizeThatFits(CGSize(width: bounds.width - 48, height: 22))
+            let pillW = textSize.width + 22
+            pillView.frame = CGRect(
+                x: (bounds.width - pillW) / 2,
+                y: (bounds.height - 22) / 2,
+                width: pillW,
+                height: 22
             )
-        } else {
-            label.frame = CGRect(
-                x: 16,
-                y: (bounds.height - textSize.height) / 2,
-                width: bounds.width - 32,
-                height: textSize.height
-            )
+            label.frame = pillView.bounds
         }
     }
 }

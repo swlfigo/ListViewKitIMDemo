@@ -188,11 +188,11 @@ final class MockIMRepository: Sendable {
 
         if hasMoreHistory {
             let text = isLoadingHistory
-                ? "正在拉取更早历史消息..."
-                : "继续下拉或上滑加载更早历史（已加载 \(messages.count) / \(totalInDB)）"
+                ? "正在同步更早消息…"
+                : ""
             rows.append(.loadingBanner(id: "top-history-banner", text: text, isLoading: isLoadingHistory))
         } else {
-            rows.append(.loadingBanner(id: "top-history-banner", text: "已加载全部 \(totalInDB) 条历史消息", isLoading: false))
+            rows.append(.loadingBanner(id: "top-history-banner", text: "已到达聊天最顶部 · 共 \(totalInDB) 条", isLoading: false))
         }
 
         var lastBucket: Int?

@@ -23,6 +23,15 @@ final class IMChatViewController: UIViewController {
     private var isLoadingHistory = false
     private var hasInitialScrolledToBottom = false
     private let historyPageSize = 100
+    /// 模拟网络延迟：默认 0.18s（无缝预加载感）；可切换 1.2s（慢网观察顶部圆环加载→零闪跳接续）
+    private var simulatedLatency: TimeInterval = 0.18
+    private var historyLoadCount = 0
+
+    // Telegram-style floating date pill (shows on scroll, fades out after 1.2s idle)
+    private let floatingDatePill = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+    private let floatingDateLabel = UILabel()
+    private var hideDatePillTask: Task<Void, Never>?
+    private var lastScrollOffsetY: CGFloat = 0
 
     // Streaming AI reply simulation
     private var streamTask: Task<Void, Never>?
@@ -37,7 +46,6 @@ final class IMChatViewController: UIViewController {
     private let inputField = UITextField()
     private let streamButton = UIButton(type: .system)
     private let sendButton = UIButton(type: .system)
-    private let refreshControl = UIRefreshControl()
 
     private var keyboardHeight: CGFloat = 0
 
@@ -52,29 +60,41 @@ final class IMChatViewController: UIViewController {
         setupComposer()
         setupKeyboardNotifications()
 
-        loadInitialPage(count: 500)
+        loadInitialPage(count: 120)
     }
 
     deinit {
         streamTask?.cancel()
+        hideDatePillTask?.cancel()
         NotificationCenter.default.removeObserver(self)
     }
 
     // MARK: - Setup
 
     private func setupNavigationBar() {
-        let menu = UIMenu(title: "压测与数据操作", children: [
+        let menu = UIMenu(title: "Telegram 预加载 & 压测设置", children: [
+            UIAction(
+                title: "慢网模式 (1.2s) · 清晰观察撞顶转圈无缝接上",
+                image: UIImage(systemName: "tortoise.fill")
+            ) { [weak self] _ in
+                self?.simulatedLatency = 1.2
+                self?.updateHUD()
+            },
+            UIAction(
+                title: "快网模式 (0.18s) · 无限丝滑预加载不撞顶",
+                image: UIImage(systemName: "hare.fill")
+            ) { [weak self] _ in
+                self?.simulatedLatency = 0.18
+                self?.updateHUD()
+            },
             UIAction(title: "一次性加载 5,000 条压测", image: UIImage(systemName: "bolt.fill")) { [weak self] _ in
                 self?.loadInitialPage(count: 5_000)
             },
             UIAction(title: "一次性加载 10,000 条压测", image: UIImage(systemName: "flame.fill")) { [weak self] _ in
                 self?.loadInitialPage(count: 10_000)
             },
-            UIAction(title: "重置为 500 条初始页", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
-                self?.loadInitialPage(count: 500)
-            },
-            UIAction(title: "手动触发拉取 100 条历史", image: UIImage(systemName: "arrow.down.doc")) { [weak self] _ in
-                self?.triggerLoadOlderHistory()
+            UIAction(title: "重置为 120 条（方便快速滑顶测加载）", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
+                self?.loadInitialPage(count: 120)
             }
         ])
         navigationItem.rightBarButtonItem = UIBarButtonItem(
@@ -88,19 +108,13 @@ final class IMChatViewController: UIViewController {
     private func setupListView() {
         listView.backgroundColor = .systemBackground
         listView.keyboardDismissMode = .interactive
-        // 核心特性：头部插入历史消息时，自动锚定当前可视行并零闪跳补偿 contentOffset
+        // 核心特性：头部插入历史消息时，自动锚定当前可视行并零闪跳补偿 contentOffset（且不刹停惯性滚动）
+        // 注意：刻意不挂 UIRefreshControl / MJRefreshHeader，绝不修改 contentInset.top，完全复刻 Telegram 手感
         listView.maintainsVisibleContentPosition = true
         listView.preparationRange = .viewports(ahead: 1.5, behind: 0.75)
         listView.estimatedRowHeight = 84
         listView.topInset = 8
         listView.bottomInset = 12
-
-        refreshControl.attributedTitle = NSAttributedString(
-            string: "下拉加载更早 100 条历史消息",
-            attributes: [.font: UIFont.systemFont(ofSize: 12), .foregroundColor: UIColor.secondaryLabel]
-        )
-        refreshControl.addTarget(self, action: #selector(handlePullToRefresh), for: .valueChanged)
-        listView.refreshControl = refreshControl
 
         listView.rows { [weak self] in
             ListRow(IMLoadingBannerRowView.self)
@@ -159,6 +173,18 @@ final class IMChatViewController: UIViewController {
         statsHUD.layer.cornerCurve = .continuous
         statsHUD.clipsToBounds = true
         view.addSubview(statsHUD)
+
+        // Telegram-style floating date pill
+        floatingDatePill.layer.cornerRadius = 13
+        floatingDatePill.layer.cornerCurve = .continuous
+        floatingDatePill.clipsToBounds = true
+        floatingDatePill.alpha = 0
+        floatingDatePill.isUserInteractionEnabled = false
+        floatingDateLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+        floatingDateLabel.textColor = .label
+        floatingDateLabel.textAlignment = .center
+        floatingDatePill.contentView.addSubview(floatingDateLabel)
+        view.addSubview(floatingDatePill)
 
         var config = UIButton.Configuration.filled()
         config.title = "回到底部"
@@ -226,6 +252,8 @@ final class IMChatViewController: UIViewController {
             height: max(0, composerBar.frame.minY - (statsHUD.frame.maxY + 4))
         )
 
+        layoutFloatingDatePill()
+
         let jumpSize = jumpBottomButton.sizeThatFits(CGSize(width: 160, height: 36))
         jumpBottomButton.frame = CGRect(
             x: view.bounds.width - jumpSize.width - 14,
@@ -246,6 +274,7 @@ final class IMChatViewController: UIViewController {
         stopStreaming()
         heightCache.removeAll()
         isLoadingHistory = false
+        historyLoadCount = 0
         hasInitialScrolledToBottom = false
 
         let page = repository.fetchPage(endingBeforeSeq: repository.totalMessages + 1, pageSize: count)
@@ -260,33 +289,27 @@ final class IMChatViewController: UIViewController {
         updateHUD()
     }
 
-    @objc private func handlePullToRefresh() {
-        triggerLoadOlderHistory()
-    }
-
     private func triggerLoadOlderHistory() {
-        guard !isLoadingHistory, oldestLoadedSeq > 1 else {
-            refreshControl.endRefreshing()
-            return
-        }
+        guard !isLoadingHistory, oldestLoadedSeq > 1 else { return }
         isLoadingHistory = true
-        applyCurrentRows(animated: false)
+        updateHUD()
 
         let targetEndSeq = oldestLoadedSeq
         let pageSize = historyPageSize
         let repo = repository
+        let delay = simulatedLatency
 
-        // 模拟真实网络/数据库异步分页延迟（220ms），后台构造数据，主线程零闪跳头部插入
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.22) { [weak self] in
+        // Telegram 风格：后台线程异步拉取历史消息，主线程单次原子 prepend + 自动锚点补偿（无任何 inset 抖动）
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay) { [weak self] in
             let page = repo.fetchPage(endingBeforeSeq: targetEndSeq, pageSize: pageSize)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.loadedMessages.insert(contentsOf: page.messages, at: 0)
                 self.oldestLoadedSeq = page.oldestSeq
                 self.isLoadingHistory = false
-                self.refreshControl.endRefreshing()
+                self.historyLoadCount += 1
 
-                // 关键验证点：maintainsVisibleContentPosition = true，头部插入后屏幕当前内容纹丝不动
+                // 核心：maintainsVisibleContentPosition = true，头部插入后不闪跳且不刹停正在飞行的惯性滚动
                 self.applyCurrentRows(animated: false)
                 self.updateHUD()
             }
@@ -303,7 +326,7 @@ final class IMChatViewController: UIViewController {
         listView.apply(rows, animated: animated)
     }
 
-    // MARK: - Scroll State, Auto Pagination & HUD
+    // MARK: - Scroll State, Telegram Prefetch Window & Floating Date Pill
 
     private func handleListLayoutDidUpdate() {
         let maxOffsetY = max(0, listView.contentSize.height - listView.bounds.height + listView.adjustedContentInset.bottom)
@@ -311,23 +334,84 @@ final class IMChatViewController: UIViewController {
         isPinnedToBottom = distanceToBottom < 48
         jumpBottomButton.isHidden = isPinnedToBottom
 
-        // 接近顶部自动静默触发下一页历史加载（无需用力下拉也能丝滑翻完 20,000 条）
+        let currentOffsetY = listView.contentOffset.y
+        let moved = abs(currentOffsetY - lastScrollOffsetY) > 1.0
+        lastScrollOffsetY = currentOffsetY
+
+        // 1. Telegram 核心秘密：距顶部还有 ~1.5 屏高度时就提前静默预加载，手指继续狂甩也不会撞顶
+        let preloadMargin = max(600, listView.bounds.height * 1.5)
         if hasInitialScrolledToBottom,
            !isLoadingHistory,
            oldestLoadedSeq > 1,
-           listView.isDragging || listView.isDecelerating,
-           listView.contentOffset.y < 240 {
+           currentOffsetY < preloadMargin {
             triggerLoadOlderHistory()
+        }
+
+        // 2. Telegram 悬浮日期胶囊：滚动时自动显示当前顶部所属日期，停止 1.2s 后柔和淡出
+        if hasInitialScrolledToBottom, moved, (listView.isDragging || listView.isDecelerating) {
+            updateFloatingDatePill()
         }
 
         updateHUD()
     }
 
+    private func updateFloatingDatePill() {
+        guard let firstVisible = listView.indicesForVisibleRows.first,
+              listView.content.indices.contains(firstVisible) else {
+            return
+        }
+        // 向前找到最近的一条消息计算日期标签
+        var labelText: String?
+        for idx in stride(from: firstVisible, through: 0, by: -1) {
+            switch listView.content[idx] {
+            case let .dateDivider(_, title):
+                labelText = title
+            case let .message(msg):
+                let daysAgo = max(0, (repository.totalMessages - msg.seq) / 60)
+                labelText = daysAgo == 0 ? "今天" : "\(daysAgo) 天前"
+            case .loadingBanner:
+                continue
+            }
+            if labelText != nil { break }
+        }
+        guard let text = labelText else { return }
+
+        if floatingDateLabel.text != text {
+            floatingDateLabel.text = text
+            layoutFloatingDatePill()
+        }
+        if floatingDatePill.alpha < 1 {
+            UIView.animate(withDuration: 0.16) {
+                self.floatingDatePill.alpha = 1
+            }
+        }
+        hideDatePillTask?.cancel()
+        hideDatePillTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled, let self else { return }
+            UIView.animate(withDuration: 0.25) {
+                self.floatingDatePill.alpha = 0
+            }
+        }
+    }
+
+    private func layoutFloatingDatePill() {
+        let size = floatingDateLabel.sizeThatFits(CGSize(width: view.bounds.width - 60, height: 26))
+        let pillW = max(64, size.width + 24)
+        floatingDatePill.frame = CGRect(
+            x: (view.bounds.width - pillW) / 2,
+            y: listView.frame.minY + 8,
+            width: pillW,
+            height: 26
+        )
+        floatingDateLabel.frame = floatingDatePill.contentView.bounds
+    }
+
     private func updateHUD() {
-        let visible = listView.indicesForVisibleRows
-        let rangeText = visible.isEmpty ? "-" : "\(visible.first!)..\(visible.last!)"
         let mountedCount = listView.visibleRowViews.count
-        statsHUD.text = "已加载 \(loadedMessages.count)/\(repository.totalMessages) · 可见行 \(rangeText) · 已挂载View \(mountedCount)"
+        let stateIcon = isLoadingHistory ? "🟢预加载中" : "⚪️就绪"
+        let speedTag = simulatedLatency >= 1.0 ? "慢网1.2s" : "快网"
+        statsHUD.text = "\(stateIcon)(\(speedTag)) · \(loadedMessages.count)/\(repository.totalMessages) · 翻页\(historyLoadCount)次 · 挂载\(mountedCount)"
     }
 
     // MARK: - Sending & Streaming Simulation
