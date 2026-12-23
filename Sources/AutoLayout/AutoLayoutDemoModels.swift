@@ -41,19 +41,19 @@ enum AutoLayoutDemoFactory {
         "旋转屏幕测试（模拟器按 ⌘ + ← / →）：宽度变化后，ListViewKit 会自动标脏屏幕外高度，仅同步重测眼前这几条 Auto Layout 卡片并锁定阅读锚点。"
     ]
 
-    static func makeItems(count: Int = 2_000) -> [AutoLayoutFeedItem] {
+    static func makeItems(range: ClosedRange<Int>) -> [AutoLayoutFeedItem] {
         var result: [AutoLayoutFeedItem] = []
-        result.reserveCapacity(count)
+        result.reserveCapacity(range.count)
 
-        for i in 1 ... count {
-            let authorInfo = authors[i % authors.count]
-            let tags = tagPool[i % tagPool.count]
-            let body = "#\(i) " + bodies[i % bodies.count]
+        for i in range {
+            let authorInfo = authors[abs(i) % authors.count]
+            let tags = tagPool[abs(i) % tagPool.count]
+            let body = "#\(i) " + bodies[abs(i) % bodies.count]
 
             let media: AutoLayoutFeedItem.MediaStyle
-            if i % 5 == 0 {
+            if abs(i) % 5 == 0 {
                 media = .tallPreview(title: "4:3 动态高度媒资块 #\(i)", hex: 0x7C3AED)
-            } else if i % 3 == 0 {
+            } else if abs(i) % 3 == 0 {
                 media = .wideBanner(title: "16:9 横幅卡片块 #\(i)", hex: 0x2563EB)
             } else {
                 media = .none
@@ -69,11 +69,16 @@ enum AutoLayoutDemoFactory {
                     body: body,
                     media: media,
                     isExpanded: false,
-                    likeCount: (i * 13) % 98 + 1,
+                    likeCount: (abs(i) * 13) % 98 + 1,
                     isLiked: false
                 )
             )
         }
         return result
+    }
+
+    static func makeItems(count: Int = 2_000) -> [AutoLayoutFeedItem] {
+        guard count > 0 else { return [] }
+        return makeItems(range: 1 ... count)
     }
 }

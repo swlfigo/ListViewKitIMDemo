@@ -180,18 +180,12 @@ final class MockIMRepository: Sendable {
     static func buildRows(
         from messages: [IMMessage],
         hasMoreHistory: Bool,
-        isLoadingHistory: Bool,
         totalInDB: Int
     ) -> [IMRowItem] {
         var rows: [IMRowItem] = []
         rows.reserveCapacity(messages.count + messages.count / 40 + 2)
 
-        if hasMoreHistory {
-            let text = isLoadingHistory
-                ? "正在同步更早消息…"
-                : ""
-            rows.append(.loadingBanner(id: "top-history-banner", text: text, isLoading: isLoadingHistory))
-        } else {
+        if !hasMoreHistory {
             rows.append(.loadingBanner(id: "top-history-banner", text: "已到达聊天最顶部 · 共 \(totalInDB) 条", isLoading: false))
         }
 

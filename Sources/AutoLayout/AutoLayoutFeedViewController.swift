@@ -11,36 +11,45 @@ final class AutoLayoutObservableListView: ListView<AutoLayoutFeedItem> {
 }
 
 final class AutoLayoutFeedViewController: UIViewController {
-    private var items: [AutoLayoutFeedItem] = AutoLayoutDemoFactory.makeItems(count: 2_000)
-    private var nextPrependIndex = 0
+    private let totalInDB = 10_000
+    /// 默认初始展示最后 80 条（#9921 ~ #10000），滑到顶部即可直接下拉一次性插入一大批历史卡片
+    private var oldestLoadedIndex = 9_921
+    private var items: [AutoLayoutFeedItem] = AutoLayoutDemoFactory.makeItems(range: 9_921 ... 10_000)
+    private var pullBatchSize = 300
+    private var isLoadingHistory = false
     private var prototypeMeasureCount = 0
+    private var lastBatchTip = "下拉一次性插 300 条"
 
     private let listView = AutoLayoutObservableListView()
+    private let pullControl = PullToLoadHistoryControl()
     private let statsHUD = UILabel()
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "AutoLayout 撑大 (2000)"
+        title = "AutoLayout 撑大"
         view.backgroundColor = .systemGroupedBackground
 
         setupNav()
         setupViews()
 
         listView.apply(items, animated: false)
+        pullControl.setHasMoreData(oldestLoadedIndex > 1)
         updateHUD()
     }
 
     private func setupNav() {
-        let menu = UIMenu(title: "AutoLayout 自适配测试", children: [
-            UIAction(title: "头部插入 20 条（保持当前位置）", image: UIImage(systemName: "text.insert")) { [weak self] _ in
-                self?.prependBatch(count: 20)
+        let menu = UIMenu(title: "AutoLayout 下拉 & 自适配测试", children: [
+            UIAction(title: "每次下拉插 300 条历史（默认）", image: UIImage(systemName: "arrow.down.circle")) { [weak self] _ in
+                self?.setPullBatchSize(300)
             },
-            UIAction(title: "随机展开前 3 条卡片（带动画）", image: UIImage(systemName: "arrow.up.and.down.text.horizontal")) { [weak self] _ in
+            UIAction(title: "每次下拉插 1,000 条历史（大批量）", image: UIImage(systemName: "arrow.down.circle.fill")) { [weak self] _ in
+                self?.setPullBatchSize(1_000)
+            },
+            UIAction(title: "展开当前屏幕前 3 条卡片（带动画）", image: UIImage(systemName: "arrow.up.and.down.text.horizontal")) { [weak self] _ in
                 self?.toggleExpandVisibleFirst()
             },
-            UIAction(title: "清零测量计数器", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
-                self?.prototypeMeasureCount = 0
-                self?.updateHUD()
+            UIAction(title: "重置为 80 条并清零计数", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
+                self?.resetData()
             }
         ])
         navigationItem.rightBarButtonItem = UIBarButtonItem(
@@ -49,6 +58,26 @@ final class AutoLayoutFeedViewController: UIViewController {
             primaryAction: nil,
             menu: menu
         )
+    }
+
+    private func setPullBatchSize(_ size: Int) {
+        pullBatchSize = size
+        pullControl.batchCountText = "\(size)"
+        lastBatchTip = "下拉一次性插 \(size) 条"
+        updateHUD()
+    }
+
+    private func resetData() {
+        pullControl.endLoadingWithoutJump()
+        isLoadingHistory = false
+        prototypeMeasureCount = 0
+        oldestLoadedIndex = 9_921
+        items = AutoLayoutDemoFactory.makeItems(range: 9_921 ... totalInDB)
+        pullControl.setHasMoreData(true)
+        lastBatchTip = "下拉一次性插 \(pullBatchSize) 条"
+        listView.apply(items, animated: false)
+        listView.scrollToRow(at: 0, at: .top, animated: false)
+        updateHUD()
     }
 
     private func setupViews() {
@@ -61,11 +90,18 @@ final class AutoLayoutFeedViewController: UIViewController {
         statsHUD.clipsToBounds = true
 
         listView.backgroundColor = .systemGroupedBackground
+        // 关键：Auto Layout 自适配模式下同样开启 maintainsVisibleContentPosition，头部一次性插几百条后原地不动
         listView.maintainsVisibleContentPosition = true
         listView.preparationRange = .viewports(ahead: 1.0, behind: 0.5)
         listView.estimatedRowHeight = 160
         listView.topInset = 6
         listView.bottomInset = 12
+
+        pullControl.batchCountText = "\(pullBatchSize)"
+        pullControl.attach(to: listView)
+        pullControl.onTrigger = { [weak self] in
+            self?.triggerPullLoadHistory()
+        }
 
         // 关键：不写 .height { ... }！完全交给 ListViewKit 内置 Auto Layout Self-Sizing 撑大
         listView.rows { [weak self] in
@@ -90,6 +126,7 @@ final class AutoLayoutFeedViewController: UIViewController {
         }
 
         listView.onLayoutTick = { [weak self] in
+            self?.pullControl.handleScrollUpdate()
             self?.updateHUD()
         }
 
@@ -143,37 +180,38 @@ final class AutoLayoutFeedViewController: UIViewController {
         updateHUD()
     }
 
-    private func prependBatch(count: Int) {
-        var batch: [AutoLayoutFeedItem] = []
-        batch.reserveCapacity(count)
-        for _ in 0 ..< count {
-            nextPrependIndex -= 1
-            batch.append(
-                AutoLayoutFeedItem(
-                    id: "al-prepend-\(nextPrependIndex)",
-                    index: nextPrependIndex,
-                    author: "历史插入 · AutoLayout",
-                    subtitle: "头部 prepend 测试",
-                    tags: ["Prepend", "Self-Sizing"],
-                    body: "第 \(nextPrependIndex) 条头部插入的 Auto Layout 自适配卡片。即使没有手动算高，插入后当前屏幕内容依然锁死不闪跳。",
-                    media: abs(nextPrependIndex) % 2 == 0
-                        ? .wideBanner(title: "历史横幅 \(nextPrependIndex)", hex: 0x059669)
-                        : .none,
-                    isExpanded: false,
-                    likeCount: 7,
-                    isLiked: false
-                )
-            )
+    private func triggerPullLoadHistory() {
+        guard !isLoadingHistory, oldestLoadedIndex > 1 else {
+            pullControl.endLoadingWithoutJump()
+            return
         }
-        items.insert(contentsOf: batch, at: 0)
-        listView.apply(items, animated: false)
+        isLoadingHistory = true
+        let anchorIndex = oldestLoadedIndex
+        let startIndex = max(1, anchorIndex - pullBatchSize)
         updateHUD()
+
+        // 模拟网络拉取一大批历史数据（0.45s），后台构造后主线程一次性插入头部，并保持原卡片纹丝不动
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            let batch = AutoLayoutDemoFactory.makeItems(range: startIndex ... (anchorIndex - 1))
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isLoadingHistory = false
+                // 1. 先无动画收起顶部 loading 悬停 inset 并回补 offset
+                self.pullControl.endLoadingWithoutJump()
+                // 2. 同一帧一次性插入一大批 AutoLayout 卡片到头部，保持原位不跳
+                self.items.insert(contentsOf: batch, at: 0)
+                self.oldestLoadedIndex = startIndex
+                self.pullControl.setHasMoreData(self.oldestLoadedIndex > 1)
+                self.lastBatchTip = "头插+\(batch.count) · 仍停#\(anchorIndex)"
+
+                self.listView.apply(self.items, animated: false)
+                self.updateHUD()
+            }
+        }
     }
 
     private func updateHUD() {
-        let visible = listView.indicesForVisibleRows
-        let rangeText = visible.isEmpty ? "-" : "\(visible.first!)..\(visible.last!)"
         let mounted = listView.visibleRowViews.count
-        statsHUD.text = "共 \(items.count) · 可见 \(rangeText) · 挂载 \(mounted) · AL测高次数 \(prototypeMeasureCount)"
+        statsHUD.text = "共\(items.count) · 挂载\(mounted) · AL测高\(prototypeMeasureCount) · \(lastBatchTip)"
     }
 }

@@ -21,6 +21,7 @@
 		7B35362C7733181D65C2BA52 /* StickySectionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B6DCCCEB63EE1FA8E81FA5C /* StickySectionModels.swift */; };
 		8506686B6D989C7BBA67BAC9 /* AutoLayoutRowViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F4CE5CF43FACCD033B7C910 /* AutoLayoutRowViews.swift */; };
 		92097DCC8CAC8A9F433AC37C /* AutoLayoutDemoModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C60F391D805981B74727CBC0 /* AutoLayoutDemoModels.swift */; };
+		979CB5052C96B99D4C4D5469 /* PullToLoadHistoryControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBB1F3367C7A251BB19D97C0 /* PullToLoadHistoryControl.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +35,7 @@
 		8F4CE5CF43FACCD033B7C910 /* AutoLayoutRowViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoLayoutRowViews.swift; sourceTree = "<group>"; };
 		C60F391D805981B74727CBC0 /* AutoLayoutDemoModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoLayoutDemoModels.swift; sourceTree = "<group>"; };
 		CB86C4B2F1C24C5BE261BB7D /* IMMessageModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IMMessageModels.swift; sourceTree = "<group>"; };
+		CBB1F3367C7A251BB19D97C0 /* PullToLoadHistoryControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PullToLoadHistoryControl.swift; sourceTree = "<group>"; };
 		DB75D598C6F49B1012CB5358 /* StickyHeaderListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickyHeaderListView.swift; sourceTree = "<group>"; };
 		EE2F6E824111D18A2DA2780E /* ListViewKitIMDemo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ListViewKitIMDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F45B9AAF9E3B1B3FB0D13F97 /* AutoLayoutFeedViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoLayoutFeedViewController.swift; sourceTree = "<group>"; };
@@ -70,6 +72,7 @@
 				73577EC852E072FAA9A04142 /* SceneDelegate.swift */,
 				18335B8FDA2B3BFACDA447D6 /* AutoLayout */,
 				9C56F9AF253445C5E5C0A86A /* IM */,
+				C1872C68AD301BD8BF254B3F /* Shared */,
 				A873B06E7E4602C928946B3C /* Sticky */,
 			);
 			path = Sources;
@@ -94,6 +97,14 @@
 				16D7EA8844182328B9E43C33 /* StickySectionViewController.swift */,
 			);
 			path = Sticky;
+			sourceTree = "<group>";
+		};
+		C1872C68AD301BD8BF254B3F /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				CBB1F3367C7A251BB19D97C0 /* PullToLoadHistoryControl.swift */,
+			);
+			path = Shared;
 			sourceTree = "<group>";
 		};
 		E9C9561B193057ACEFBA3779 = {
@@ -180,6 +191,7 @@
 				0309DECB6B93E5D4F5526C77 /* IMMessageModels.swift in Sources */,
 				6888E75418431DCEA407EB49 /* IMRowViews.swift in Sources */,
 				6A6A5305ABB372980FC0864B /* MainTabBarController.swift in Sources */,
+				979CB5052C96B99D4C4D5469 /* PullToLoadHistoryControl.swift in Sources */,
 				219F39BC4C7E9D29CA3C5E67 /* SceneDelegate.swift in Sources */,
 				0B0EBF2310D2EEF5C81267F5 /* StickyHeaderListView.swift in Sources */,
 				7B35362C7733181D65C2BA52 /* StickySectionModels.swift in Sources */,
