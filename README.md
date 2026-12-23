@@ -2,7 +2,7 @@
 
 基于 [Lakr233/ListViewKit](https://github.com/Lakr233/ListViewKit)（纯 `UIScrollView` + Fenwick Tree 树状数组虚拟化列表）构建的 iOS Demo。
 
-## 包含 2 个演示页面
+## 包含 3 个演示页面
 
 ### 1. IM 分页聊天 (`IMChatViewController`)
 - **20,000 条模拟消息库**：支持初始加载 500 条，右上角菜单可一键压测 5,000 / 10,000 条秒开。
@@ -17,6 +17,11 @@
 - **通讯录级 Sticky Header 悬停**：通过 `layoutContent()` + `rectForRow(at:)` + 3 行 `clamp` 夹紧公式实现吸顶与被下一个分区头顺滑“顶走”效果。
 - **顶部全局 Pin 固定栏 + 动态置顶**：点击任意行右侧图钉按钮可实时 Pin / 取消 Pin，带列表 Diff 动画；顶部 Pin 条支持点击快速定位。
 - **右侧 A~Z 字母快速索引条**：支持拖动直达任意分区。
+
+### 3. AutoLayout 自适配撑大 (`AutoLayoutFeedViewController`)
+- **零手动算高（纯 Auto Layout Self-Sizing）**：注册 `ListRow` 时不传 `.height { ... }`，完全由 `ListViewKit` 内置隐藏原型视图 + `systemLayoutSizeFitting` 自动撑大。
+- **2,000 条动态复杂卡片**：包含 `UIStackView` 标签行、可点击「展开全文/收起」的多行文本（配合 `invalidateLayout(forRowsWith:animated: true)` 动画重排）、以及无图 / 110pt / 164pt 动态约束媒资块。
+- **最佳实践演示**：利用 `context.purpose == .measurement` 跳过测量期副作用，并在顶部 HUD 实时统计 `AL 测高次数`，直观验证回滚命中缓存零重复测算。
 
 ## 运行方式
 双击 `ListViewKitIMDemo.xcodeproj`，选择 iOS Simulator 运行即可。

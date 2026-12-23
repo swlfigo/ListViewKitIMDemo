@@ -20,6 +20,14 @@ final class MainTabBarController: UITabBarController {
             selectedImage: UIImage(systemName: "pin.fill")
         )
 
-        viewControllers = [imNav, stickyNav]
+        let autoLayoutVC = AutoLayoutFeedViewController()
+        let autoLayoutNav = UINavigationController(rootViewController: autoLayoutVC)
+        autoLayoutNav.tabBarItem = UITabBarItem(
+            title: "AutoLayout",
+            image: UIImage(systemName: "rectangle.compress.vertical"),
+            selectedImage: UIImage(systemName: "rectangle.expand.vertical")
+        )
+
+        viewControllers = [imNav, stickyNav, autoLayoutNav]
     }
 }
